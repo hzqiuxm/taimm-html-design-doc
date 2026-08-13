@@ -1,0 +1,23 @@
+{
+  "skill_name": "taimm-html-design-doc",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "分析 D:\\project\\taimm\\cc-server 与 D:\\project\\taimm\\om-servser 当前增值服务授权链路，生成一份 .html 格式的技术设计说明文档。不要改代码。",
+      "expected_output": "生成深色技术报告风格的离线单文件 HTML，包含基线、架构、调用链、风险、建议、验收与代码证据，并完成静态和双端渲染验证。",
+      "files": []
+    },
+    {
+      "id": 2,
+      "prompt": "根据现有 Markdown 需求文档整理一份员工离职审批流程 HTML 方案，重点展示状态流转、异常分支、数据规则和上线验收。",
+      "expected_output": "使用统一深色设计系统，针对流程主题采用状态机或泳道表达，输出单文件 HTML 并完成 1440px 与 390px 验证。",
+      "files": []
+    },
+    {
+      "id": 3,
+      "prompt": "把现有白底的 payment-channel-and-flow-overview.html 按统一规范重做，内容结论不能改变，修复移动端宽表格溢出并补充打印样式。",
+      "expected_output": "保留原内容与证据，统一为 TAIMM 深色技术报告风格，消除远程依赖和移动端溢出，补齐打印及减少动画规则并验证。",
+      "files": []
+    }
+  ]
+}

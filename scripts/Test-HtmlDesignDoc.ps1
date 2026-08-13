@@ -1,0 +1,241 @@
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory = $true)]
+    [string]$HtmlPath,
+
+    [string]$OutputDirectory,
+
+    [switch]$SkipRender,
+
+    [switch]$AllowTemplatePlaceholders,
+
+    [switch]$Json
+)
+
+$ErrorActionPreference = 'Stop'
+
+function Add-CheckResult {
+    param(
+        [System.Collections.Generic.List[object]]$Results,
+        [string]$Name,
+        [bool]$Passed,
+        [string]$Evidence
+    )
+    $Results.Add([pscustomobject]@{
+        name = $Name
+        passed = $Passed
+        evidence = $Evidence
+    })
+}
+
+function Find-Edge {
+    $candidates = @(
+        'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe',
+        'C:\Program Files\Microsoft\Edge\Application\msedge.exe'
+    )
+    foreach ($candidate in $candidates) {
+        if (Test-Path -LiteralPath $candidate) {
+            return $candidate
+        }
+    }
+    $edgeCommand = Get-Command 'msedge.exe' -ErrorAction SilentlyContinue
+    if ($edgeCommand) {
+        return $edgeCommand.Source
+    }
+    return $null
+}
+
+function Find-PlaywrightRuntime {
+    $runtimeRoot = Join-Path $env:USERPROFILE '.cache\codex-runtimes\codex-primary-runtime\dependencies\node'
+    $bundledNode = Join-Path $runtimeRoot 'bin\node.exe'
+    $bundledModules = Join-Path $runtimeRoot 'node_modules'
+    if ((Test-Path -LiteralPath $bundledNode) -and (Test-Path -LiteralPath (Join-Path $bundledModules 'playwright'))) {
+        return [pscustomobject]@{ nodePath = $bundledNode; nodeModules = $bundledModules }
+    }
+    $nodeCommand = Get-Command 'node.exe' -ErrorAction SilentlyContinue
+    if ($nodeCommand -and $env:NODE_PATH -and (Test-Path -LiteralPath (Join-Path $env:NODE_PATH 'playwright'))) {
+        return [pscustomobject]@{ nodePath = $nodeCommand.Source; nodeModules = $env:NODE_PATH }
+    }
+    return $null
+}
+
+function Invoke-PlaywrightRender {
+    param(
+        [object]$Runtime,
+        [string]$HtmlFile,
+        [string]$OutputPath,
+        [string]$EdgePath
+    )
+    $renderScript = Join-Path $PSScriptRoot 'render-html.cjs'
+    $previousNodePath = $env:NODE_PATH
+    try {
+        $env:NODE_PATH = $Runtime.nodeModules
+        $renderOutput = & $Runtime.nodePath $renderScript $HtmlFile $OutputPath $EdgePath 2>&1
+        if ($LASTEXITCODE -ne 0) {
+            throw "Playwright render failed: $($renderOutput -join [Environment]::NewLine)"
+        }
+        return ($renderOutput -join '') | ConvertFrom-Json
+    } finally {
+        $env:NODE_PATH = $previousNodePath
+    }
+}
+
+function Invoke-EdgeScreenshot {
+    param(
+        [string]$EdgePath,
+        [string]$Uri,
+        [string]$ScreenshotPath,
+        [int]$Width,
+        [int]$Height,
+        [string]$ProfileDirectory
+    )
+
+    $arguments = @(
+        '--headless=new',
+        '--disable-gpu',
+        '--disable-extensions',
+        '--disable-background-networking',
+        '--no-first-run',
+        '--no-default-browser-check',
+        "--user-data-dir=$ProfileDirectory",
+        "--window-size=$Width,$Height",
+        "--screenshot=$ScreenshotPath",
+        $Uri
+    )
+
+    $process = Start-Process -FilePath $EdgePath -ArgumentList $arguments -PassThru -WindowStyle Hidden
+    $deadline = [DateTime]::UtcNow.AddSeconds(30)
+    $screenshotReady = $false
+    while ([DateTime]::UtcNow -lt $deadline) {
+        if ((Test-Path -LiteralPath $ScreenshotPath) -and (Get-Item -LiteralPath $ScreenshotPath).Length -ge 1024) {
+            $screenshotReady = $true
+            break
+        }
+        if ($process.HasExited) {
+            break
+        }
+        Start-Sleep -Milliseconds 250
+    }
+
+    if (-not $process.HasExited) {
+        try { $process.Kill($true) } catch { try { $process.Kill() } catch { } }
+    }
+    if (-not $screenshotReady) {
+        if ($process.HasExited -and $process.ExitCode -ne 0) {
+            throw "Edge render failed with exit code $($process.ExitCode) for ${Width}x${Height}"
+        }
+        throw "Edge render timed out without a screenshot for ${Width}x${Height}"
+    }
+}
+
+$resolvedPath = (Resolve-Path -LiteralPath $HtmlPath).Path
+if ([IO.Path]::GetExtension($resolvedPath) -ne '.html') {
+    throw "Input must be an .html file: $resolvedPath"
+}
+
+$content = Get-Content -LiteralPath $resolvedPath -Raw -Encoding UTF8
+$checks = [System.Collections.Generic.List[object]]::new()
+
+Add-CheckResult $checks 'doctype' ($content -match '(?is)^\s*<!doctype\s+html>') 'HTML5 doctype'
+Add-CheckResult $checks 'lang-zh-cn' ($content -match '(?is)<html[^>]+lang=["'']zh-CN["'']') 'html lang=zh-CN'
+Add-CheckResult $checks 'charset-utf8' ($content -match '(?is)<meta[^>]+charset=["'']?UTF-8') 'UTF-8 charset'
+Add-CheckResult $checks 'viewport' ($content -match '(?is)<meta[^>]+name=["'']viewport["'']') 'responsive viewport'
+Add-CheckResult $checks 'title' ($content -match '(?is)<title>\s*[^<]+</title>') 'non-empty title'
+if (-not $AllowTemplatePlaceholders) {
+    $placeholderMatches = [regex]::Matches($content, '\{\{[A-Z0-9_]+\}\}')
+    Add-CheckResult $checks 'no-template-placeholders' ($placeholderMatches.Count -eq 0) "unresolved placeholders found: $($placeholderMatches.Count)"
+}
+Add-CheckResult $checks 'single-file-style' ($content -match '(?is)<style(?:\s[^>]*)?>.*?</style>') 'inline CSS'
+Add-CheckResult $checks 'dark-design-token' (($content -match '(?i)--paper\s*:\s*#0d1417') -or ($content -match '(?i)background(?:-color)?\s*:\s*#0d1417')) 'TAIMM dark background token'
+Add-CheckResult $checks 'semantic-colors' (($content -match '(?i)#5fd6c7') -and ($content -match '(?i)#edc56d') -and ($content -match '(?i)#ff826d')) 'primary, core and risk semantic colors'
+Add-CheckResult $checks 'serif-headings' ($content -match '(?is)h1[^}]*font-family\s*:[^;}]*Georgia') 'serif heading typography'
+Add-CheckResult $checks 'body-typography' ($content -match '(?is)body[^}]*font-family\s*:[^;}]*(Bahnschrift|Microsoft YaHei)') 'TAIMM body typography'
+Add-CheckResult $checks 'hero' ($content -match '(?is)class=["''][^"'']*\bhero\b') 'hero section'
+Add-CheckResult $checks 'navigation' ($content -match '(?is)<nav\b') 'section navigation'
+Add-CheckResult $checks 'main' ($content -match '(?is)<main\b') 'semantic main'
+Add-CheckResult $checks 'footer' ($content -match '(?is)<footer\b') 'document footer'
+Add-CheckResult $checks 'mobile-media' ($content -match '(?is)@media\s*\([^)]*max-width') 'mobile media query'
+Add-CheckResult $checks 'print-media' ($content -match '(?is)@media\s+print') 'print stylesheet'
+Add-CheckResult $checks 'reduced-motion' ($content -match '(?is)prefers-reduced-motion') 'reduced motion support'
+Add-CheckResult $checks 'wide-component-scroll' ($content -match '(?is)overflow-x\s*:\s*auto') 'component-level horizontal scrolling'
+
+$remotePatterns = @(
+    '(?is)<script[^>]+src\s*=\s*["'']https?://',
+    '(?is)<link[^>]+href\s*=\s*["'']https?://',
+    '(?is)<img[^>]+src\s*=\s*["'']https?://',
+    '(?is)@import\s+(?:url\()?\s*["'']?https?://',
+    '(?is)url\(\s*["'']?https?://'
+)
+$remoteMatches = @($remotePatterns | Where-Object { $content -match $_ })
+Add-CheckResult $checks 'offline-no-remote-assets' ($remoteMatches.Count -eq 0) "remote dependency patterns found: $($remoteMatches.Count)"
+Add-CheckResult $checks 'html-closed' ($content.TrimEnd().EndsWith('</html>', [StringComparison]::OrdinalIgnoreCase)) 'closing html tag'
+
+$renderInfo = $null
+if (-not $SkipRender) {
+    $edgePath = Find-Edge
+    if (-not $edgePath) {
+        Add-CheckResult $checks 'edge-available' $false 'Microsoft Edge executable not found'
+    } else {
+        Add-CheckResult $checks 'edge-available' $true $edgePath
+        if ([string]::IsNullOrWhiteSpace($OutputDirectory)) {
+            $OutputDirectory = Join-Path ([IO.Path]::GetTempPath()) ("taimm-html-doc-qa-" + [Guid]::NewGuid().ToString('N'))
+        }
+        $outputFullPath = [IO.Path]::GetFullPath($OutputDirectory)
+        New-Item -ItemType Directory -Path $outputFullPath -Force | Out-Null
+        $baseName = [IO.Path]::GetFileNameWithoutExtension($resolvedPath)
+        $desktopPath = Join-Path $outputFullPath ($baseName + '-1440.png')
+        $mobilePath = Join-Path $outputFullPath ($baseName + '-390.png')
+        $uri = ([Uri]$resolvedPath).AbsoluteUri
+        try {
+            $playwrightRuntime = Find-PlaywrightRuntime
+            if ($playwrightRuntime) {
+                $renderResult = Invoke-PlaywrightRender -Runtime $playwrightRuntime -HtmlFile $resolvedPath -OutputPath $outputFullPath -EdgePath $edgePath
+                $desktopPath = $renderResult.desktopPath
+                $mobilePath = $renderResult.mobilePath
+            } else {
+                $profileDirectory = Join-Path $outputFullPath 'edge-profile'
+                New-Item -ItemType Directory -Path $profileDirectory -Force | Out-Null
+                Invoke-EdgeScreenshot -EdgePath $edgePath -Uri $uri -ScreenshotPath $desktopPath -Width 1440 -Height 1000 -ProfileDirectory $profileDirectory
+                Invoke-EdgeScreenshot -EdgePath $edgePath -Uri $uri -ScreenshotPath $mobilePath -Width 390 -Height 844 -ProfileDirectory $profileDirectory
+            }
+            Add-CheckResult $checks 'desktop-render' $true $desktopPath
+            Add-CheckResult $checks 'mobile-render' $true $mobilePath
+            $renderInfo = [pscustomobject]@{
+                outputDirectory = $outputFullPath
+                desktopScreenshot = $desktopPath
+                mobileScreenshot = $mobilePath
+                cleanupRequired = $true
+            }
+        } catch {
+            Add-CheckResult $checks 'browser-render' $false $_.Exception.Message
+        }
+    }
+}
+
+$failed = @($checks | Where-Object { -not $_.passed })
+$result = [pscustomobject]@{
+    htmlPath = $resolvedPath
+    passed = ($failed.Count -eq 0)
+    failedCount = $failed.Count
+    checks = $checks
+    render = $renderInfo
+}
+
+if ($Json) {
+    $result | ConvertTo-Json -Depth 6
+} else {
+    foreach ($check in $checks) {
+        $mark = if ($check.passed) { '[PASS]' } else { '[FAIL]' }
+        Write-Output "$mark $($check.name): $($check.evidence)"
+    }
+    if ($renderInfo) {
+        Write-Output "Desktop screenshot: $($renderInfo.desktopScreenshot)"
+        Write-Output "Mobile screenshot: $($renderInfo.mobileScreenshot)"
+        Write-Output "Inspect both screenshots visually, then safely remove: $($renderInfo.outputDirectory)"
+    }
+    Write-Output "Overall passed: $($result.passed)"
+}
+
+if (-not $result.passed) {
+    exit 1
+}
