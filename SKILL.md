@@ -32,23 +32,16 @@ description: 为 TAIMM 生成或重构统一风格的单文件 HTML 说明文档
 
 1. 用户本次明确指定的风格。
 2. 用户本次提供的参考图或参考 HTML。
-3. TAIMM 默认规范与唯一默认参考。
-4. 本 Skill 的内置快照和模板。
-5. 其他工具或模型的默认样式。
+3. 本 Skill 内置的 TAIMM 默认风格规范与模板。
+4. 其他工具或模型的默认样式。
 
-TAIMM 默认权威文件：
+TAIMM 默认权威文件（随 Skill 分发）：
 
-- `D:\project\taimm\doc-req\HTML文档默认风格规范.md`
-- `D:\project\taimm\doc-req\预付撤销体系2.0\D20与C统一预付资金流向说明.html`
+- `references/HTML文档默认风格规范.md`
 
-生成前必须完整读取这两个文件。不要凭记忆重建，也不要用通用 architecture、Markdown 转 HTML 或其他模板的默认视觉覆盖它们。
+用户未指定视觉风格时，生成前必须完整读取该文件；需要组件起点时，以 `assets/design-doc-template.html` 为准。不要凭记忆重建，也不要用通用 architecture、Markdown 转 HTML 或其他模板的默认视觉覆盖它们。
 
-如果权威文件不可访问：
-
-1. 明确说明正在使用 Skill 内置快照。
-2. 读取 `references/design-system.md`。
-3. 以 `assets/design-doc-template.html` 为起点。
-4. 在最终答复中标注未能核对外部权威参考。
+该默认规范已沉淀通用的深色技术报告设计语言；不依赖任何个人本机路径，也不携带或读取历史业务示例。若内置规范或模板缺失，说明 Skill 包不完整；可以继续使用现有可读资源完成工作，但最终答复必须明确该边界。
 
 ## 工作流
 
@@ -171,7 +164,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "<skill-dir>\scripts\Test-Ht
 
 ## 资源
 
-- `references/design-system.md`：外部权威文件不可访问时使用的规范快照。
+- `references/HTML文档默认风格规范.md`：团队共享的默认视觉权威规范。
 - `assets/design-doc-template.html`：统一设计系统的起始模板，不包含具体业务内容。
 - `scripts/Test-HtmlDesignDoc.ps1`：结构、离线性、设计 token、响应式和 Edge 渲染校验。
 - `evals/evals.json`：创建与迭代本 Skill 时使用的测试任务。
