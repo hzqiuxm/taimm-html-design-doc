@@ -170,6 +170,21 @@ $remoteMatches = @($remotePatterns | Where-Object { $content -match $_ })
 Add-CheckResult $checks 'offline-no-remote-assets' ($remoteMatches.Count -eq 0) "remote dependency patterns found: $($remoteMatches.Count)"
 Add-CheckResult $checks 'html-closed' ($content.TrimEnd().EndsWith('</html>', [StringComparison]::OrdinalIgnoreCase)) 'closing html tag'
 
+$isConceptualDesign = $content -match '(?is)<html\b[^>]*\bdata-document-kind=["'']conceptual-design["'']'
+if ($isConceptualDesign) {
+    $requiredConceptDimensions = @('change', 'context', 'as-is', 'to-be', 'logic', 'impact', 'acceptance', 'evidence')
+    $coveredConceptDimensions = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+    foreach ($match in [regex]::Matches($content, '(?is)\bdata-concept-dimension=["'']([^"'']+)["'']')) {
+        foreach ($dimension in $match.Groups[1].Value -split '\s+') {
+            if (-not [string]::IsNullOrWhiteSpace($dimension)) {
+                [void]$coveredConceptDimensions.Add($dimension)
+            }
+        }
+    }
+    $missingConceptDimensions = @($requiredConceptDimensions | Where-Object { -not $coveredConceptDimensions.Contains($_) })
+    Add-CheckResult $checks 'conceptual-design-coverage' ($missingConceptDimensions.Count -eq 0) "missing conceptual dimensions: $($missingConceptDimensions -join ', ')"
+}
+
 $renderInfo = $null
 if (-not $SkipRender) {
     $edgePath = Find-Edge
