@@ -1,0 +1,43 @@
+<header class="page hero concept-brief" id="top">
+  <span class="eyebrow">概要设计 · {{DATE}}</span>
+  <h1>{{DOCUMENT_TITLE}}</h1>
+  <p data-intro="background"><b>背景</b><span>{{BACKGROUND}}</span></p>
+  <p data-intro="goal"><b>目标</b><span>{{GOAL}}</span></p>
+  <p data-intro="solution"><b>方案</b><span>{{SOLUTION}}</span></p>
+</header>
+<nav class="document-nav" aria-label="章节导航">
+  <div class="page">
+    <a href="#scope">需求背景与目标</a>
+    <a href="#solution">总体解决方案</a>
+    <a href="#architecture">整体架构</a>
+    <a href="#flow">核心业务流程</a>
+    <a href="#impact">影响范围与风险</a>
+    <a href="#acceptance">实施计划与验收</a>
+  </div>
+</nav>
+<main class="page">
+  <section class="section" id="scope" data-concept-dimension="change as-is">
+    <h2>需求背景与目标</h2>
+    {{CONTEXT_AND_SCOPE}}
+  </section>
+  <section class="section" id="solution" data-concept-dimension="to-be">
+    <h2>总体解决方案</h2>
+    {{PROPOSAL_AND_EXAMPLE}}
+  </section>
+  <section class="section" id="architecture" data-concept-dimension="context">
+    <h2>整体架构</h2>
+    {{COMPONENTS_AND_DEPENDENCIES}}
+  </section>
+  <section class="section" id="flow" data-concept-dimension="to-be logic">
+    <h2>核心业务流程</h2>
+    {{FLOW_AND_EXCEPTIONS}}
+  </section>
+  <section class="section" id="impact" data-concept-dimension="impact">
+    <h2>影响范围与风险</h2>
+    {{RISKS_AND_ROLLBACK}}
+  </section>
+  <section class="section" id="acceptance" data-concept-dimension="acceptance evidence">
+    <h2>实施计划与验收</h2>
+    {{PLAN_AND_EVIDENCE}}
+  </section>
+</main>

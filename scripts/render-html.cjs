@@ -29,17 +29,34 @@ async function main() {
   const browser = await chromium.launch(launchOptions);
   try {
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, deviceScaleFactor: 1 });
-    await page.goto(pathToFileURL(resolvedHtml).href, { waitUntil: 'load' });
-    await page.evaluate(() => document.fonts && document.fonts.ready);
     const baseName = path.basename(resolvedHtml, path.extname(resolvedHtml));
-    const desktopPath = path.join(resolvedOutput, `${baseName}-1440.png`);
-    const mobilePath = path.join(resolvedOutput, `${baseName}-390.png`);
-    await page.screenshot({ path: desktopPath, fullPage: false });
-    await page.setViewportSize({ width: 390, height: 844 });
-    await page.reload({ waitUntil: 'load' });
-    await page.evaluate(() => document.fonts && document.fonts.ready);
-    await page.screenshot({ path: mobilePath, fullPage: false });
-    process.stdout.write(JSON.stringify({ desktopPath, mobilePath }));
+    async function capture(width, height) {
+      await page.setViewportSize({ width, height });
+      await page.goto(pathToFileURL(resolvedHtml).href, { waitUntil: 'load' });
+      await page.evaluate(() => document.fonts.ready);
+      const size = await page.evaluate(() => ({
+        width: document.documentElement.scrollWidth,
+        height: document.documentElement.scrollHeight,
+      }));
+      if (size.width > width) {
+        throw new Error(`Page overflows at ${width}px (content width ${size.width}px)`);
+      }
+      const screenshot = path.join(resolvedOutput, `${baseName}-${width}.png`);
+      await page.screenshot({ path: screenshot });
+      // Bound the bitmap size for exceptionally long reports.
+      let fullPage = null;
+      if (size.height > height && size.height <= 16000) {
+        fullPage = path.join(resolvedOutput, `${baseName}-${width}-full.png`);
+        await page.screenshot({ path: fullPage, fullPage: true });
+      }
+      return { screenshot, fullPage };
+    }
+    const desktop = await capture(1440, 1000);
+    const mobile = await capture(390, 844);
+    process.stdout.write(JSON.stringify({
+      desktopPath: desktop.screenshot, mobilePath: mobile.screenshot,
+      desktopFull: desktop.fullPage, mobileFull: mobile.fullPage,
+    }));
   } finally {
     await browser.close();
   }

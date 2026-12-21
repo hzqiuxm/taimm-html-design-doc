@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)]
     [string]$HtmlPath,
@@ -128,6 +128,90 @@ function Invoke-EdgeScreenshot {
     }
 }
 
+# The v2 template uses quoted attributes and flat, explicitly closed chapters.
+function Get-HtmlAttribute([string]$Tag, [string]$Name) {
+    $pattern = '(?is)\s' + $Name + '\s*=\s*(["''])(.*?)\1'
+    return [Net.WebUtility]::HtmlDecode([regex]::Match($Tag, $pattern).Groups[2].Value)
+}
+
+function Get-Label([string]$Markup) {
+    $text = [Net.WebUtility]::HtmlDecode(($Markup -replace '<[^>]*>', ''))
+    return ($text -replace '\s+', ' ').Trim()
+}
+
+function Get-Elements([string]$Markup, [string]$Tag) {
+    [regex]::Matches($Markup, "(?is)(<$Tag\b[^>]*>)(.*?)</$Tag\s*>")
+}
+
+function Test-ConceptLayout($Checks, [string]$Markup) {
+    $hero = Get-Elements $Markup 'header' | Where-Object {
+        (Get-HtmlAttribute $_.Groups[1].Value 'class') -match '(^|\s)hero(\s|$)'
+    } | Select-Object -First 1
+    $intro = foreach ($p in (Get-Elements $hero.Value 'p')) {
+        $key = Get-HtmlAttribute $p.Groups[1].Value 'data-intro'
+        if ($key) {
+            $paragraph = Get-Label $p.Groups[2].Value
+            if ($paragraph -and $paragraph -notmatch '^(背景|目标|方案)[：:]?$') { $key } else { '(empty)' }
+        }
+    }
+    $order = $intro -join ','
+    Add-CheckResult $Checks 'concept-intro' ($order -ceq 'background,goal,solution') "expected nonempty hero paragraphs background,goal,solution; found [$order]"
+
+    $nav = Get-Elements $Markup 'nav' | Where-Object {
+        (Get-HtmlAttribute $_.Groups[1].Value 'class') -match '(^|\s)document-nav(\s|$)'
+    } | Select-Object -First 1
+    $links = @(Get-Elements $nav.Value 'a' | Where-Object {
+        (Get-HtmlAttribute $_.Groups[1].Value 'href').StartsWith('#')
+    })
+    $main = Get-Elements $Markup 'main' | Select-Object -First 1
+    $sections = @(Get-Elements $main.Value 'section')
+    $ids = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    $issues = @()
+    foreach ($tag in [regex]::Matches($Markup, '(?is)<[a-z][^>]*\sid\s*=[^>]*>')) {
+        $id = Get-HtmlAttribute $tag.Value 'id'
+        if (-not $ids.Add($id)) { $issues += "duplicate id '$id'" }
+    }
+    if ($links.Count -ne $sections.Count -or !$links.Count) {
+        $issues += "found $($links.Count) links for $($sections.Count) chapters"
+    }
+    $number = '^\d+[.、)）\s]*'
+    $titles = @(for ($i = 0; $i -lt $sections.Count; $i++) {
+        $section = $sections[$i]
+        $id = Get-HtmlAttribute $section.Groups[1].Value 'id'
+        $headings = @(Get-Elements $section.Groups[2].Value 'h2')
+        $title = (Get-Label $headings[0].Value) -replace $number, ''
+        if ($headings.Count -ne 1 -or !$title -or $id -notmatch '^\S+$') {
+            $issues += "chapter $($i + 1) needs an id and one h2"
+        }
+        if ($i -lt $links.Count) {
+            $href = Get-HtmlAttribute $links[$i].Groups[1].Value 'href'
+            $label = (Get-Label $links[$i].Groups[2].Value) -replace $number, ''
+            if ($href -cne "#$id" -or $label -cne $title) {
+                $issues += "link '$href $label' should match '#$id $title'"
+            }
+        }
+        $title
+    })
+    if ($issues.Count) { $detail = $issues -join '; ' } else { $detail = "$($titles.Count) matching links and chapters" }
+    Add-CheckResult $Checks 'concept-navigation' (!$issues.Count) $detail
+
+    $prefix = @('需求背景与目标', '总体解决方案', '整体架构', '核心业务流程')
+    if ($titles[2] -eq '功能关系与改造范围') { $prefix[2] = $titles[2] }
+    $suffix = @('影响范围与风险', '实施计划与验收')
+    $required = $prefix + $suffix
+    $reserved = $required + @('功能关系与改造范围', '整体架构')
+    $sequence = @($titles | Where-Object { $_ -in $reserved -or $_ -like '附录*' })
+    $last = $titles.Count - 1
+    if ($titles[$last] -like '附录*') {
+        $required += $titles[$last]
+        $last--
+    }
+    $valid = $last -ge 5 -and ($titles[0..3] -join '|') -eq ($prefix -join '|') -and
+        ($titles[($last - 1)..$last] -join '|') -eq ($suffix -join '|') -and
+        ($sequence -join '|') -eq ($required -join '|')
+    Add-CheckResult $Checks 'concept-sequence' $valid "expected $($required -join ' / '); found $($titles -join ' / ')"
+}
+
 $resolvedPath = (Resolve-Path -LiteralPath $HtmlPath).Path
 if ([IO.Path]::GetExtension($resolvedPath) -ne '.html') {
     throw "Input must be an .html file: $resolvedPath"
@@ -170,11 +254,22 @@ $remoteMatches = @($remotePatterns | Where-Object { $content -match $_ })
 Add-CheckResult $checks 'offline-no-remote-assets' ($remoteMatches.Count -eq 0) "remote dependency patterns found: $($remoteMatches.Count)"
 Add-CheckResult $checks 'html-closed' ($content.TrimEnd().EndsWith('</html>', [StringComparison]::OrdinalIgnoreCase)) 'closing html tag'
 
-$isConceptualDesign = $content -match '(?is)<html\b[^>]*\bdata-document-kind=["'']conceptual-design["'']'
-if ($isConceptualDesign) {
+$markup = $content -replace '(?is)<!--.*?-->|<(style|script)\b[^>]*>.*?</\1\s*>', ''
+$rootTag = [regex]::Match($markup, '(?is)<html\b[^>]*>').Value
+$isConcept = (Get-HtmlAttribute $rootTag 'data-document-kind') -eq 'conceptual-design'
+$hasLayout = $rootTag -match '\sdata-concept-layout(?=[\s=>])'
+if ($hasLayout -and -not $isConcept) {
+    Add-CheckResult $checks 'concept-layout-version' $false 'concept layout requires data-document-kind="conceptual-design"'
+}
+if ($isConcept) {
+    if ($hasLayout) {
+        $layout = Get-HtmlAttribute $rootTag 'data-concept-layout'
+        Add-CheckResult $checks 'concept-layout-version' ($layout -ceq 'v2') "expected v2; found '$layout'"
+        if ($layout -ceq 'v2') { Test-ConceptLayout $checks $markup }
+    }
     $requiredConceptDimensions = @('change', 'context', 'as-is', 'to-be', 'logic', 'impact', 'acceptance', 'evidence')
     $coveredConceptDimensions = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
-    foreach ($match in [regex]::Matches($content, '(?is)\bdata-concept-dimension=["'']([^"'']+)["'']')) {
+    foreach ($match in [regex]::Matches($markup, '(?is)\bdata-concept-dimension=["'']([^"'']+)["'']')) {
         foreach ($dimension in $match.Groups[1].Value -split '\s+') {
             if (-not [string]::IsNullOrWhiteSpace($dimension)) {
                 [void]$coveredConceptDimensions.Add($dimension)
@@ -202,6 +297,7 @@ if (-not $SkipRender) {
         $mobilePath = Join-Path $outputFullPath ($baseName + '-390.png')
         $uri = ([Uri]$resolvedPath).AbsoluteUri
         try {
+            $renderResult = $null
             $playwrightRuntime = Find-PlaywrightRuntime
             if ($playwrightRuntime) {
                 $renderResult = Invoke-PlaywrightRender -Runtime $playwrightRuntime -HtmlFile $resolvedPath -OutputPath $outputFullPath -EdgePath $edgePath
@@ -219,6 +315,8 @@ if (-not $SkipRender) {
                 outputDirectory = $outputFullPath
                 desktopScreenshot = $desktopPath
                 mobileScreenshot = $mobilePath
+                desktopFull = $renderResult.desktopFull
+                mobileFull = $renderResult.mobileFull
                 cleanupRequired = $true
             }
         } catch {
@@ -246,7 +344,9 @@ if ($Json) {
     if ($renderInfo) {
         Write-Output "Desktop screenshot: $($renderInfo.desktopScreenshot)"
         Write-Output "Mobile screenshot: $($renderInfo.mobileScreenshot)"
-        Write-Output "Inspect both screenshots visually, then safely remove: $($renderInfo.outputDirectory)"
+        if ($renderInfo.desktopFull) { Write-Output "Desktop full page: $($renderInfo.desktopFull)" }
+        if ($renderInfo.mobileFull) { Write-Output "Mobile full page: $($renderInfo.mobileFull)" }
+        Write-Output "Inspect all screenshots visually, then safely remove: $($renderInfo.outputDirectory)"
     }
     Write-Output "Overall passed: $($result.passed)"
 }
