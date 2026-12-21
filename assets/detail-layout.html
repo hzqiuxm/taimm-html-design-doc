@@ -1,0 +1,89 @@
+<header class="page hero concept-brief" id="top">
+  <span class="eyebrow">详细设计 · {{BASELINE}} · {{DATE}}</span>
+  <h1>{{DOCUMENT_TITLE}}</h1>
+  <p data-intro="requirement"><b>需求</b><span>{{REQUIREMENT}}</span></p>
+  <p data-intro="solution"><b>实现</b><span>{{IMPLEMENTATION}}</span></p>
+  <p data-intro="scope"><b>范围</b><span>{{SCOPE}}</span></p>
+</header>
+<div class="page detail-shell">
+  <details class="detail-index" open>
+    <summary>章节目录</summary>
+    <nav class="document-nav" aria-label="详设目录">
+      <a href="#overview">需求与实现概述</a>
+      <a href="#scope">现状与改造范围</a>
+      <a href="#architecture">技术架构与模块设计</a>
+      <a href="#flow">核心流程设计</a>
+      <a href="#features">功能详细设计</a>
+      <a class="sub" href="#feature-one">{{FEATURE_NAME}}</a>
+      <a href="#rollout">影响范围与上线方案</a>
+      <a href="#tasks">开发任务与计划</a>
+      <a href="#tests">测试与验收</a>
+      <a href="#questions">待工程师确认事项</a>
+      <a href="#appendix">附录</a>
+    </nav>
+  </details>
+  <main>
+    <section id="overview"><h2>需求与实现概述</h2>{{SUMMARY}}</section>
+    <section id="scope"><h2>现状与改造范围</h2>{{CHANGES}}</section>
+    <section id="architecture"><h2>技术架构与模块设计</h2>{{MODULES}}</section>
+    <section id="flow"><h2>核心流程设计</h2>{{FLOW}}</section>
+    <section id="features">
+      <h2>功能详细设计</h2>
+      <h3 id="feature-one">{{FEATURE_NAME}}</h3>
+      {{FEATURE_DESIGN}}
+      <p class="crosslinks"><a href="#D01">D01 开发任务</a><a href="#T01">T01 验收用例</a></p>
+    </section>
+    <section id="rollout"><h2>影响范围与上线方案</h2>{{ROLLOUT}}</section>
+    <section id="tasks"><h2>开发任务与计划</h2><p id="D01">D01 · {{TASK}} <a href="#feature-one">功能设计</a> · <a href="#T01">验收</a></p></section>
+    <section id="tests"><h2>测试与验收</h2><p id="T01">T01 · {{TEST}} <a href="#D01">开发任务</a></p></section>
+    <section id="questions"><h2>待工程师确认事项</h2>{{QUESTIONS}}</section>
+    <section id="appendix"><h2>附录</h2>{{EVIDENCE}}</section>
+  </main>
+</div>
+<script>
+(() => {
+  const index = document.querySelector('.detail-index');
+  const nav = index.querySelector('nav');
+  const links = Array.from(nav.querySelectorAll('a'));
+  const headings = links.map(link => document.getElementById(link.hash.slice(1)));
+  const small = matchMedia('(max-width: 900px)');
+  const summary = index.querySelector('summary');
+  function fit() { index.open = !small.matches; }
+  small.addEventListener('change', fit);
+  fit();
+  // Keep static anchors usable even when scripts are disabled.
+  nav.addEventListener('click', event => {
+    if (small.matches && event.target.closest('a')) index.open = false;
+  });
+  let active;
+  function highlight() {
+    let current = links[0];
+    headings.forEach((heading, i) => {
+      if (heading && heading.getBoundingClientRect().top <= 105) current = links[i];
+    });
+    if (innerHeight + scrollY >= document.documentElement.scrollHeight - 2) {
+      // Short final chapters can share a scroll position. Prefer the visible anchor.
+      const target = document.querySelector('main :target');
+      const top = target?.getBoundingClientRect().top;
+      const visible = top >= (small.matches ? summary.getBoundingClientRect().bottom : 0) && top < innerHeight;
+      const heading = visible && target.closest('h3, section');
+      current = links[headings.indexOf(heading)] || links[links.length - 1];
+    }
+    if (active === current) return;
+    if (active) active.removeAttribute('aria-current');
+    active = current;
+    active.setAttribute('aria-current', 'location');
+    summary.textContent = small.matches ? '目录 · ' + active.textContent.trim() : '章节目录';
+    if (index.open && !nav.matches(':hover') && !nav.contains(document.activeElement)) {
+      nav.scrollTop = active.offsetTop - nav.clientHeight / 3;
+    }
+  }
+  index.addEventListener('toggle', () => {
+    if (index.open && active) nav.scrollTop = active.offsetTop - nav.clientHeight / 3;
+  });
+  window.addEventListener('hashchange', highlight);
+  window.addEventListener('scroll', highlight, { passive: true });
+  window.addEventListener('resize', () => { if (active) active.removeAttribute('aria-current'); active = null; highlight(); });
+  highlight();
+})();
+</script>

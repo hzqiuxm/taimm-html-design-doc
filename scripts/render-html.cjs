@@ -45,17 +45,31 @@ async function main() {
       await page.screenshot({ path: screenshot });
       // Bound the bitmap size for exceptionally long reports.
       let fullPage = null;
+      const parts = [];
       if (size.height > height && size.height <= 16000) {
         fullPage = path.join(resolvedOutput, `${baseName}-${width}-full.png`);
         await page.screenshot({ path: fullPage, fullPage: true });
+      } else if (size.height > 16000) {
+        // Clip in document coordinates so the bitmap never spans the entire report.
+        const partHeight = 3600;
+        const overlap = 160;
+        for (let y = 0; y < size.height; y += partHeight - overlap) {
+          const number = String(parts.length + 1).padStart(2, '0');
+          const part = path.join(resolvedOutput, `${baseName}-${width}-part-${number}.png`);
+          const clip = { x: 0, y, width, height: Math.min(partHeight, size.height - y) };
+          await page.screenshot({ path: part, fullPage: true, clip });
+          parts.push(part);
+          if (y + clip.height >= size.height) break;
+        }
       }
-      return { screenshot, fullPage };
+      return { screenshot, fullPage, parts };
     }
     const desktop = await capture(1440, 1000);
     const mobile = await capture(390, 844);
     process.stdout.write(JSON.stringify({
       desktopPath: desktop.screenshot, mobilePath: mobile.screenshot,
       desktopFull: desktop.fullPage, mobileFull: mobile.fullPage,
+      desktopParts: desktop.parts, mobileParts: mobile.parts,
     }));
   } finally {
     await browser.close();

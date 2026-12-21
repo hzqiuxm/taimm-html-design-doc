@@ -25,7 +25,7 @@
 
 新版概设让第一次接触项目的读者先读懂问题和解法。首屏用三段短文交代背景、目标、方案。正文从「需求背景与目标 → 总体解决方案 → 整体架构 → 核心业务流程」开始，中间按业务增加章节，最后写「影响范围与风险 → 实施计划与验收」，可追加附录。小改造可用「功能关系与改造范围」代替整套架构。导航与各章主标题同名同序。
 
-用 [概设片段](assets/concept-layout.html) 替换 [通用模板](assets/design-doc-template.html) 的 header、nav 和 main，根元素加 `data-document-kind="conceptual-design" data-concept-layout="v2"`。章节示例与取舍见[内容编排规范](references/概设内容编排规范.md)。详设按实现模块展开，分析报告优先呈现结论与证据。
+用 [概设片段](assets/concept-layout.html) 替换 [通用模板](assets/design-doc-template.html) 的 header、nav 和 main，根元素加 `data-document-kind="conceptual-design" data-concept-layout="v2"`。章节示例与取舍见[内容编排规范](references/概设内容编排规范.md)。详设按功能组织实现逻辑，分析报告优先呈现结论与证据。
 
 用以下八项复核正文是否完整。
 
@@ -34,6 +34,12 @@
 至少将最难理解的一条关系和最关键的一条规则/场景可视化。根据任务选择关系图、流程/时序、状态机、对账矩阵、决策表或场景推演；不要为凑视觉效果复制无关业务案例。
 
 用 `data-concept-dimension` 标记正文覆盖项。旧概设未声明布局时继续检查八项覆盖，新概设还要检查首屏、目录锚点与标题、章节顺序。仅调整旧稿样式可保留旧布局。检查结构后仍需人工核对文意、图示与证据。
+
+## 详设 HTML
+
+详设按[详设页面规范](references/详设页面规范.md)组合通用模板、[详设片段](assets/detail-layout.html)和[内联样式](assets/detail-layout.css)，生成一个离线 HTML。开头给出需求、实现与改造范围。两级目录按标题定位，功能可以跳到开发任务与验收。详细取证材料放在附录。
+
+新详设声明 `data-document-kind="detailed-design" data-detail-layout="v2"`。只排版旧文档可保留原版本，未声明布局的详设沿用通用检查。详设的工程内容和实施前提由配套的 [taimm-task-detail-design](https://github.com/hzqiuxm/taimm-task-detail-design) 维护。
 
 ## 视觉与技术要求
 
@@ -66,9 +72,11 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "<skill-dir>\scripts\Test-Ht
 powershell -NoProfile -ExecutionPolicy Bypass -File "<skill-dir>\scripts\Test-HtmlDesignDoc.ps1" -HtmlPath "<output.html>"
 ```
 
-有 Playwright 时还会检测页面横向溢出，超过一屏且高度不超过 16000px 的页面会另存长图。缺少长图时需分段查看。结构回归可运行 `powershell -NoProfile -ExecutionPolicy Bypass -File .\evals\Test-ConceptLayout.ps1`。
+有 Playwright 时还会检测页面横向溢出，超过一屏且高度不超过 16000px 的页面会另存长图。更长的页面输出重叠的分段图。没有 Playwright 时需自行分段查看。结构回归可运行 `powershell -NoProfile -ExecutionPolicy Bypass -File .\evals\Test-ConceptLayout.ps1`。
 
 完整校验后必须检查脚本生成的 `1440×1000` 与 `390×844` 截图，关注首屏、导航、最长表格/流程、风险区和页尾的裁切、溢出、重叠、对比度与空白平衡。浏览器不可用时可以完成静态校验，但必须如实说明未完成实际渲染验收。
+
+详设回归执行 `powershell -NoProfile -ExecutionPolicy Bypass -File .\evals\Test-DetailLayout.ps1`。章节导航、功能到任务与用例的跳转只验证静态关系。实际规则及引用是否正确需结合业务材料复核。
 
 ## 仓库结构
 
@@ -76,7 +84,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "<skill-dir>\scripts\Test-Ht
 SKILL.md                              入口规则与交付流程
 assets/design-doc-template.html        默认单文件 HTML 起点
 assets/concept-layout.html             概设 v2 首屏、目录与章节片段
+assets/detail-layout.html / .css       详设首屏、两级目录与样式
 references/
+  详设页面规范.md                      详设两级导航与交叉引用
   HTML文档默认风格规范.md              深色技术报告视觉规范
   概设内容编排规范.md                  概设八维覆盖要求
   概设表达组件规范.md                  关系、规则与场景的表达选择
@@ -85,6 +95,7 @@ scripts/
   render-html.cjs                      HTML 渲染辅助脚本
 evals/evals.json                       典型概设与重构行为评估
 evals/Test-ConceptLayout.ps1           概设结构回归测试
+evals/Test-DetailLayout.ps1            详设结构回归测试
 ```
 
 ## 维护

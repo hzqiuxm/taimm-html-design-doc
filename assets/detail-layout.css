@@ -1,0 +1,60 @@
+/* Append to the shared template's inline style. */
+.page { width: min(92%, 1280px); }
+.concept-brief { padding-block: clamp(26px, 4vw, 58px) 32px; }
+.concept-brief h1 { margin: 22px 0 26px; }
+.concept-brief p { max-width: 60em; }
+.detail-shell { display: grid; grid-template-columns: 258px minmax(0, 1fr); gap: clamp(24px, 4vw, 60px); align-items: start; border-top: 1px solid var(--line-strong); }
+.detail-index { position: sticky; top: 12px; z-index: 5; padding: 16px 0; }
+.detail-index summary { padding: 10px 12px; cursor: pointer; color: var(--core); font-weight: 600; }
+.detail-index .document-nav { position: relative; max-height: calc(100vh - 112px); overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; padding: 8px 6px 8px 0; border: 0; border-right: 1px solid var(--line); background: transparent; }
+.document-nav a { display: block; font-size: 15px; padding: 8px 10px; color: var(--ink); border-radius: 6px; }
+.document-nav a.sub { font-size: 14px; padding: 6px 10px 6px 26px; color: var(--muted); }
+.document-nav a[aria-current] { background: rgba(95,214,199,.1); color: var(--primary); }
+.detail-shell main { min-width: 0; padding: 0; }
+main section { padding: 40px 0; border-bottom: 1px solid var(--line); }
+main [id] { scroll-margin-top: 32px; }
+main :target:not(section):not(h3) { outline: 1px solid var(--primary); outline-offset: -1px; }
+main h2 { font-size: clamp(26px, 2.7vw, 38px); margin-bottom: 20px; }
+main h2 span, main h3 span, .document-nav a span { color: var(--primary); font: normal .8em Georgia, serif; margin-right: .55em; }
+main h3 { font-size: clamp(20px, 1.8vw, 25px); margin: 36px 0 14px; }
+main p, main li { color: #d4ddda; line-height: 1.85; max-width: 52em; }
+main a { color: var(--primary); text-underline-offset: 4px; }
+main pre { padding: 16px; border: 1px solid var(--line); background: var(--paper-2); border-radius: 10px; overflow-x: auto; font-size: 14px; }
+main .crosslinks { display: flex; flex-wrap: wrap; gap: 6px 20px; font-size: 14px; margin: 14px 0; }
+main .table-wrap { margin: 18px 0; }
+main table { min-width: 0; text-align: left; font-size: 15px; }
+main td, main th { vertical-align: top; }
+main td { color: #d4ddda; }
+main td:first-child { color: var(--ink); }
+main tr:last-child td { border-bottom: 0; }
+@media (max-width: 900px) {
+  .detail-shell { display: block; }
+  .detail-index { top: 0; padding: 0; border-bottom: 1px solid var(--line); background: var(--paper); }
+  .detail-index summary { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .detail-index .document-nav { max-height: 56vh; border: 0; }
+  .document-nav a, .document-nav a.sub { padding-block: 10px; }
+  main [id] { scroll-margin-top: 64px; }
+  main section { padding: 28px 0; }
+  main h3 { margin-top: 26px; }
+  .back-top { position: static; margin: 0 auto 16px; }
+}
+@media (max-width: 700px) {
+  /* Use data-label on every body cell of row-oriented tables. */
+  main table { min-width: 620px; }
+  main table.stacked, .stacked tbody, .stacked tr, .stacked td { display: block; min-width: 0; width: 100%; }
+  .stacked thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .stacked tr { padding: 10px 14px; border-bottom: 1px solid var(--line-strong); }
+  .stacked td { padding: 5px 0; border: none; }
+  .stacked td::before { content: attr(data-label); display: block; font-size: 13px; color: var(--core); }
+}
+@media print {
+  .detail-shell { display: block; }
+  .detail-index { display: none; }
+  main section { padding: 14px 0; }
+  main * { color: #111 !important; box-shadow: none !important; }
+  main h2, main h3 { break-after: avoid; }
+  main tr, main figure { break-inside: avoid; }
+  main pre { white-space: pre-wrap; }
+  main .table-wrap, main pre { overflow: visible; }
+  main table { min-width: 0; }
+}

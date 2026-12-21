@@ -1,6 +1,6 @@
 ---
 name: taimm-html-design-doc
-description: 为 TAIMM 生成或重构离线单文件 HTML 概要设计、详细设计、分析报告、业务流程、技术方案及验收文档。用户要求以 HTML 交付阅读型文档时使用，含未指定视觉风格的场景。概设先交代背景、目标与总体方案，再说明架构、流程和规则。适配移动端与打印，完成桌面和手机渲染检查。不用于业务前端、官网或可部署 Web 应用。
+description: 为 TAIMM 生成或重构离线单文件 HTML 概要设计、详细设计、分析报告、业务流程、技术方案及验收文档。用户要求以 HTML 交付阅读型文档时使用，含未指定视觉风格的场景。概设先交代背景、目标与总体方案。详设提供实现摘要、两级目录、功能与任务和验收的交叉引用。适配移动端与打印，完成桌面和手机渲染检查。不用于业务前端、官网或可部署 Web 应用。
 ---
 
 # TAIMM HTML Design Document
@@ -55,7 +55,7 @@ TAIMM 默认权威文件（随 Skill 分发）：
 ### 2. 按读者任务确定结构
 
 - **概要设计**（包括说明整体改造思路的技术方案）：先读 `references/概设内容编排规范.md` 和 `references/概设表达组件规范.md`。新写或重构概设使用 v2，首屏依次写背景、目标和解决方案。前四章固定为需求背景与目标、总体解决方案、整体架构、核心业务流程；局部改造的第三章可用“功能关系与改造范围”。中段按业务扩展，最后写影响范围与风险、实施计划与验收，可追加附录。导航与章节主标题同名同序。八个维度用于复核遗漏。
-- **详细设计**：交代设计依据和模块边界，再按实现需要组织接口、字段与存储、状态变化、失败处理、迁移和测试。与概设同时交付时互相链接，避免重复。
+- **详细设计**：新写或重构时读取 `references/详设页面规范.md`。由 `taimm-task-detail-design`（已安装时）负责工程取证、实施决策和可验证性，本 Skill 负责页面表达和校验。开头给出需求、实现、范围，按功能串起入口、判断、数据变化、失败处理和验证。详设独立可读，概设、原稿、脚本等引用指向实际版本。
 - **分析、验收及其他说明**：围绕结论、证据、建议展开。数据能直接支撑结论时再用指标卡。不要给这些文档添加概设标记。
 
 优先遵守用户明确指定的结构。仅调整旧稿样式时保留原结构与版本。重构前核对最新需求的变更，早期案例与新版决策冲突时采用新版，并明确待验证内容。
@@ -77,6 +77,8 @@ TAIMM 默认权威文件（随 Skill 分发）：
 ### 4. 生成单文件 HTML
 
 概设用 `assets/concept-layout.html` 替换 `assets/design-doc-template.html` 中从 `<header>` 到 `</main>` 的部分，保留共用样式和页脚。将根元素设为 `<html lang="zh-CN" data-document-kind="conceptual-design" data-concept-layout="v2">`，填充所有占位符。生成时从同一份章节清单输出目录和正文。不要把首屏改成测试数据看板。
+
+详设用 `assets/detail-layout.html` 同样替换通用模板的 header 至 main（包含两端标签），将 `assets/detail-layout.css` 内联追加在 `</style>` 之前。根元素使用 `data-document-kind="detailed-design" data-detail-layout="v2"`。两类布局不能同时声明。
 
 硬性要求：
 
@@ -106,7 +108,9 @@ TAIMM 默认权威文件（随 Skill 分发）：
 
 先只读首屏，能否说清谁遇到什么问题、做到什么算成功、方案怎么运作？再从目录逐项跳转，核对标题和本章首句是否兑现目录承诺。概设检查架构分工、流程结果、示例和验收是否能相互印证。去掉空泛口号、无关影响项和重复摘要。脚本不能判断这些内容是否准确。
 
-新概设确认校验结果含 `concept-intro`、`concept-navigation`、`concept-sequence` 三项检查，不能靠删标记绕过失败。
+详设从任意功能出发，沿页内链接查到负责工程、相关接口或数据、开发任务与验收用例，再从用例返回对应功能。检查拟议与已确认结论是否清楚分开，技术参数有无在多个章节重复定义。
+
+新详设确认校验结果含 `detail-intro`、`detail-navigation`、`detail-sequence`、`detail-anchors`、`detail-trace`。新概设确认校验结果含 `concept-intro`、`concept-navigation`、`concept-sequence` 三项检查，不能靠删标记绕过失败。
 
 运行：
 
@@ -124,7 +128,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "<skill-dir>\scripts\Test-Ht
 powershell -NoProfile -ExecutionPolicy Bypass -File "<skill-dir>\scripts\Test-HtmlDesignDoc.ps1" -HtmlPath "<output.html>"
 ```
 
-脚本输出桌面与移动端截图路径。Playwright 模式会检查整页横向溢出，页面超过一屏且高度不超过 16000px 时另存长图。无长图时分段检查正文，只有首屏无法证明整页通过。随后必须：
+脚本输出桌面与移动端截图路径。Playwright 模式会检查整页横向溢出，页面超过一屏且高度不超过 16000px 时另存长图。更长页面按 3600px 分段、相邻重叠 160px，检查首尾及关键图表所在各段。只有 Edge 命令行时需另行逐段检查正文。随后必须：
 
 1. 使用图像查看能力检查 `1440×1000` 桌面截图。
 2. 使用图像查看能力检查 `390×844` 移动截图。
@@ -172,6 +176,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "<skill-dir>\scripts\Test-Ht
 - `references/概设表达组件规范.md`：开发任务概设按关系类型选择关系图、分型、场景、对账和阅读增强交互的通用规则；仅在 `conceptual-design` 时读取。
 - `assets/design-doc-template.html`：统一设计系统的起始模板，不包含具体业务内容。
 - `assets/concept-layout.html`：概设专用首屏、导航与正文章节片段，和通用模板组合使用。
+- `references/详设页面规范.md`、`assets/detail-layout.html` 和 `assets/detail-layout.css`：详设阅读路径、两级目录和页面片段。
 - `scripts/Test-HtmlDesignDoc.ps1`：结构、离线性、设计 token、响应式和 Edge 渲染校验。
 - `evals/evals.json`：创建与迭代本 Skill 时使用的测试任务。
 

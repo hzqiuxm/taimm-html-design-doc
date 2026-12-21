@@ -143,7 +143,27 @@ function Get-Elements([string]$Markup, [string]$Tag) {
     [regex]::Matches($Markup, "(?is)(<$Tag\b[^>]*>)(.*?)</$Tag\s*>")
 }
 
-function Test-ConceptLayout($Checks, [string]$Markup) {
+function Get-LocalLinks([string]$Markup) {
+    Get-Elements $Markup 'a' | Where-Object {
+        (Get-HtmlAttribute $_.Groups[1].Value 'href').StartsWith('#')
+    }
+}
+
+function Get-HtmlIds([string]$Markup) {
+    foreach ($tag in [regex]::Matches($Markup, '(?is)<[a-z][^>]*\sid\s*=[^>]*>')) {
+        Get-HtmlAttribute $tag.Value 'id'
+    }
+}
+
+function Get-HeadingText([string]$Markup) {
+    # Keep numbers that belong to a title, e.g. "7日统计".
+    $text = $Markup -replace '(?i)<span\b[^>]*>\s*(\d+(?:\.\d+)*)\s*</span>', '$1 '
+    return (Get-Label $text) -replace '^\d+(?:\.\d+)*(?:[.、)）\s]+|$)', ''
+}
+
+function Test-DocumentLayout($Checks, [string]$Markup, [string]$Kind) {
+    $detail = $Kind -eq 'detail'
+    $expected = if ($detail) { 'requirement,solution,scope' } else { 'background,goal,solution' }
     $hero = Get-Elements $Markup 'header' | Where-Object {
         (Get-HtmlAttribute $_.Groups[1].Value 'class') -match '(^|\s)hero(\s|$)'
     } | Select-Object -First 1
@@ -151,49 +171,68 @@ function Test-ConceptLayout($Checks, [string]$Markup) {
         $key = Get-HtmlAttribute $p.Groups[1].Value 'data-intro'
         if ($key) {
             $paragraph = Get-Label $p.Groups[2].Value
-            if ($paragraph -and $paragraph -notmatch '^(背景|目标|方案)[：:]?$') { $key } else { '(empty)' }
+            if ($paragraph -and $paragraph -notmatch '^(背景|目标|方案|需求|实现|范围)[：:]?$') { $key } else { '(empty)' }
         }
     }
     $order = $intro -join ','
-    Add-CheckResult $Checks 'concept-intro' ($order -ceq 'background,goal,solution') "expected nonempty hero paragraphs background,goal,solution; found [$order]"
+    Add-CheckResult $Checks "$Kind-intro" ($order -ceq $expected) "expected nonempty hero paragraphs $expected; found [$order]"
 
     $nav = Get-Elements $Markup 'nav' | Where-Object {
         (Get-HtmlAttribute $_.Groups[1].Value 'class') -match '(^|\s)document-nav(\s|$)'
     } | Select-Object -First 1
-    $links = @(Get-Elements $nav.Value 'a' | Where-Object {
-        (Get-HtmlAttribute $_.Groups[1].Value 'href').StartsWith('#')
-    })
+    $links = @(Get-LocalLinks $nav.Value)
     $main = Get-Elements $Markup 'main' | Select-Object -First 1
     $sections = @(Get-Elements $main.Value 'section')
     $ids = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     $issues = @()
-    foreach ($tag in [regex]::Matches($Markup, '(?is)<[a-z][^>]*\sid\s*=[^>]*>')) {
-        $id = Get-HtmlAttribute $tag.Value 'id'
+    foreach ($id in (Get-HtmlIds $Markup)) {
         if (-not $ids.Add($id)) { $issues += "duplicate id '$id'" }
     }
-    if ($links.Count -ne $sections.Count -or !$links.Count) {
-        $issues += "found $($links.Count) links for $($sections.Count) chapters"
-    }
-    $number = '^\d+[.、)）\s]*'
-    $titles = @(for ($i = 0; $i -lt $sections.Count; $i++) {
-        $section = $sections[$i]
+    $titles = @()
+    $targets = @()
+    foreach ($section in $sections) {
         $id = Get-HtmlAttribute $section.Groups[1].Value 'id'
-        $headings = @(Get-Elements $section.Groups[2].Value 'h2')
-        $title = (Get-Label $headings[0].Value) -replace $number, ''
+        $body = $section.Groups[2].Value
+        $headings = @(Get-Elements $body 'h2')
+        $title = Get-HeadingText $headings[0].Value
         if ($headings.Count -ne 1 -or !$title -or $id -notmatch '^\S+$') {
-            $issues += "chapter $($i + 1) needs an id and one h2"
+            $issues += "chapter '$id' needs an id and one h2"
         }
-        if ($i -lt $links.Count) {
-            $href = Get-HtmlAttribute $links[$i].Groups[1].Value 'href'
-            $label = (Get-Label $links[$i].Groups[2].Value) -replace $number, ''
-            if ($href -cne "#$id" -or $label -cne $title) {
-                $issues += "link '$href $label' should match '#$id $title'"
+        $titles += $title
+        $targets += @{ href = "#$id"; label = $title }
+        if ($detail) {
+            foreach ($sub in (Get-Elements $body 'h3')) {
+                $subId = Get-HtmlAttribute $sub.Groups[1].Value 'id'
+                $label = Get-HeadingText $sub.Groups[2].Value
+                if ($sub.Index -lt $headings[0].Index -or !$label -or $subId -notmatch '^\S+$') {
+                    $issues += "chapter '$id' requires named h3 elements with ids after h2"
+                }
+                $targets += @{ href = "#$subId"; label = $label }
             }
         }
-        $title
-    })
-    if ($issues.Count) { $detail = $issues -join '; ' } else { $detail = "$($titles.Count) matching links and chapters" }
-    Add-CheckResult $Checks 'concept-navigation' (!$issues.Count) $detail
+    }
+    if ($detail -and ($targets.Count -ne [regex]::Matches($main.Value, '(?i)<h[23]\b').Count -or
+            $sections.Count -ne [regex]::Matches($main.Value, '(?i)<section\b').Count)) {
+        $issues += 'use flat sections with all h2 and h3 headings inside chapters'
+    }
+    if ($links.Count -ne $targets.Count -or !$links.Count) {
+        $issues += "found $($links.Count) links for $($targets.Count) headings"
+    }
+    for ($i = 0; $i -lt [Math]::Min($links.Count, $targets.Count); $i++) {
+        $href = Get-HtmlAttribute $links[$i].Groups[1].Value 'href'
+        $label = Get-HeadingText $links[$i].Groups[2].Value
+        $target = $targets[$i]
+        if ($href -cne $target.href -or $label -cne $target.label) {
+            $issues += "link '$href $label' should match '$($target.href) $($target.label)'"
+        }
+    }
+    $message = if ($issues.Count) { $issues -join '; ' } else { "$($targets.Count) matching links and headings" }
+    Add-CheckResult $Checks "$Kind-navigation" (!$issues.Count) $message
+
+    if ($detail) {
+        Test-DetailChapters $Checks $Markup $ids $sections $titles
+        return
+    }
 
     $prefix = @('需求背景与目标', '总体解决方案', '整体架构', '核心业务流程')
     if ($titles[2] -eq '功能关系与改造范围') { $prefix[2] = $titles[2] }
@@ -210,6 +249,56 @@ function Test-ConceptLayout($Checks, [string]$Markup) {
         ($titles[($last - 1)..$last] -join '|') -eq ($suffix -join '|') -and
         ($sequence -join '|') -eq ($required -join '|')
     Add-CheckResult $Checks 'concept-sequence' $valid "expected $($required -join ' / '); found $($titles -join ' / ')"
+}
+
+function Test-DetailChapters($Checks, $Markup, $Ids, $Sections, $Titles) {
+    $full = @('需求与实现概述', '现状与改造范围', '技术架构与模块设计', '核心流程设计', '功能详细设计')
+    $short = @('需求与实现概述', '改造范围与处理流程', '功能详细设计')
+    $prefix = if ($Titles[1] -eq $short[1]) { $short } else { $full }
+    $suffix = @('影响范围与上线方案', '开发任务与计划', '测试与验收', '待工程师确认事项', '附录')
+    $reserved = $full + $short + $suffix
+    $sequence = @($Titles | Where-Object { $_ -in $reserved -or $_ -like '附录*' })
+    $last = $Titles.Count - 1
+    $valid = $Titles.Count -ge ($prefix.Count + $suffix.Count) -and $Titles[$last] -like '附录*' -and
+        ($Titles[0..($prefix.Count - 1)] -join '|') -eq ($prefix -join '|') -and
+        ($Titles[($last - 4)..($last - 1)] -join '|') -eq ($suffix[0..3] -join '|') -and
+        $sequence.Count -eq ($prefix.Count + $suffix.Count)
+    Add-CheckResult $Checks 'detail-sequence' $valid "expected $($prefix -join ' / ') / ... / $($suffix -join ' / '); found $($Titles -join ' / ')"
+
+    $broken = foreach ($link in (Get-LocalLinks $Markup)) {
+        $href = Get-HtmlAttribute $link.Groups[1].Value 'href'
+        if ($href.Length -eq 1 -or !$Ids.Contains($href.Substring(1))) { $href }
+    }
+    Add-CheckResult $Checks 'detail-anchors' (!$broken) "unresolved internal links: $($broken -join ', ')"
+
+    # Each feature owns the text following its h3 up to the next h3.
+    $issues = @()
+    if ($valid) {
+        $destinations = @{}
+        foreach ($i in 0, 1) {
+            $chapter = $Sections[$last - 3 + $i]
+            $name = @('tasks', 'tests')[$i]
+            if ((Get-HtmlAttribute $chapter.Groups[1].Value 'id') -cne $name) {
+                $issues += "expected chapter id '$name'"
+            }
+            $destinations[$name] = @(Get-HtmlIds $chapter.Value)
+        }
+        $body = $Sections[$prefix.Count - 1].Groups[2].Value
+        $features = [regex]::Matches($body, '(?is)<h3\b[^>]*>(.*?)</h3\s*>(.*?)(?=<h3\b|\z)')
+        if (!$features.Count) { $issues += 'feature chapter needs h3' }
+        foreach ($feature in $features) {
+            $refs = @(foreach ($link in (Get-LocalLinks $feature.Groups[2].Value)) {
+                (Get-HtmlAttribute $link.Groups[1].Value 'href').Substring(1)
+            })
+            foreach ($name in 'tasks', 'tests') {
+                if (!($refs | Where-Object { $_ -cin $destinations[$name] })) {
+                    $issues += "'$(Get-Label $feature.Groups[1].Value)' missing link to $name or an entry"
+                }
+            }
+        }
+    } else { $issues += 'fix chapter sequence first' }
+    $message = if ($issues.Count) { $issues -join '; ' } else { "$($features.Count) features linked to tasks and tests" }
+    Add-CheckResult $Checks 'detail-trace' (!$issues.Count) $message
 }
 
 $resolvedPath = (Resolve-Path -LiteralPath $HtmlPath).Path
@@ -265,7 +354,7 @@ if ($isConcept) {
     if ($hasLayout) {
         $layout = Get-HtmlAttribute $rootTag 'data-concept-layout'
         Add-CheckResult $checks 'concept-layout-version' ($layout -ceq 'v2') "expected v2; found '$layout'"
-        if ($layout -ceq 'v2') { Test-ConceptLayout $checks $markup }
+        if ($layout -ceq 'v2') { Test-DocumentLayout $checks $markup 'concept' }
     }
     $requiredConceptDimensions = @('change', 'context', 'as-is', 'to-be', 'logic', 'impact', 'acceptance', 'evidence')
     $coveredConceptDimensions = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
@@ -278,6 +367,13 @@ if ($isConcept) {
     }
     $missingConceptDimensions = @($requiredConceptDimensions | Where-Object { -not $coveredConceptDimensions.Contains($_) })
     Add-CheckResult $checks 'conceptual-design-coverage' ($missingConceptDimensions.Count -eq 0) "missing conceptual dimensions: $($missingConceptDimensions -join ', ')"
+}
+
+if ($rootTag -match '\sdata-detail-layout(?=[\s=>])') {
+    $layout = Get-HtmlAttribute $rootTag 'data-detail-layout'
+    $validLayout = (Get-HtmlAttribute $rootTag 'data-document-kind') -eq 'detailed-design' -and $layout -ceq 'v2'
+    Add-CheckResult $checks 'detail-layout-version' $validLayout 'expected detailed-design with layout v2'
+    if ($validLayout) { Test-DocumentLayout $checks $markup 'detail' }
 }
 
 $renderInfo = $null
@@ -317,6 +413,8 @@ if (-not $SkipRender) {
                 mobileScreenshot = $mobilePath
                 desktopFull = $renderResult.desktopFull
                 mobileFull = $renderResult.mobileFull
+                desktopParts = @($renderResult.desktopParts | Where-Object { $_ })
+                mobileParts = @($renderResult.mobileParts | Where-Object { $_ })
                 cleanupRequired = $true
             }
         } catch {
@@ -346,6 +444,8 @@ if ($Json) {
         Write-Output "Mobile screenshot: $($renderInfo.mobileScreenshot)"
         if ($renderInfo.desktopFull) { Write-Output "Desktop full page: $($renderInfo.desktopFull)" }
         if ($renderInfo.mobileFull) { Write-Output "Mobile full page: $($renderInfo.mobileFull)" }
+        foreach ($part in $renderInfo.desktopParts) { Write-Output "Desktop segment: $part" }
+        foreach ($part in $renderInfo.mobileParts) { Write-Output "Mobile segment: $part" }
         Write-Output "Inspect all screenshots visually, then safely remove: $($renderInfo.outputDirectory)"
     }
     Write-Output "Overall passed: $($result.passed)"
